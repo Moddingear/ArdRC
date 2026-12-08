@@ -33,15 +33,30 @@ public:
 	constexpr void compute_gains()
 	{
 		zeso = expf(-observer_bandwidth_factor*controller_bandwidth*dt);
+		numeric_type zeso2 = zeso*zeso;
 		numeric_type num_samples = controller_bandwidth*dt;
 		switch (order)
 		{
+		case 1:
+			{
+				alpha[0] = -2*zeso;
+				alpha[1] = zeso2;
+				numeric_type negative_pole = 1-zeso;
+				negative_pole = negative_pole * negative_pole;
+				beta[1] = -num_samples*zeso2;
+				beta[0] = -beta[1]-negative_pole;
+				numeric_type ygain = 1/(plant_gain*dt);
+				gamma[0] = ygain * (num_samples*(1-zeso2) + negative_pole);
+				gamma[1] = ygain * (2*num_samples*(zeso2-zeso) - negative_pole);
+
+				k1b0 = controller_bandwidth / plant_gain;
+			}
+			break;
 		case 2:
 			{
-				numeric_type zeso2 = zeso*zeso;
 				numeric_type zeso3 = zeso*zeso2;
 				alpha[0] = -3*zeso;
-				alpha[1] = -3*zeso2;
+				alpha[1] = 3*zeso2;
 				alpha[2] = -zeso3;
 				numeric_type positive_pole = 1+zeso;
 				positive_pole = positive_pole*positive_pole*positive_pole;
@@ -54,7 +69,7 @@ public:
 				numeric_type ygain = 1/(plant_gain*dt*dt);
 				gamma[0] = ygain * (ns2*(1-zeso3) + 3*num_samples*(1-zeso-zeso2+zeso3) + negative_pole);
 				gamma[1] = ygain * (3*ns2*(-zeso+zeso3) + 4*num_samples*(-1+3*zeso2-2*zeso3) - 2*negative_pole);
-				gamma[2] = ygain * (3*ns2*(zeso2-zeso3) + 3*num_samples*(1+3*zeso-9*zeso2+5*zeso3) + negative_pole);
+				gamma[2] = ygain * (3*ns2*(zeso2-zeso3) + num_samples*(1+3*zeso-9*zeso2+5*zeso3) + negative_pole);
 				k1b0 = controller_bandwidth*controller_bandwidth/plant_gain;
 			}
 			break;
@@ -93,23 +108,16 @@ public:
 		//u: output of ADRC
 		//r: target
 		//observer_state[i] = xi+1
-		switch (order)
+
+		numeric_type c = output*gamma[0]+observer_states[0];
+		numeric_type u = filtered*k1b0-c;
+		numeric_type u_lim = saturate(u);
+		for (size_t i = 0; i < order; i++)
 		{
-		case 2:
-			{
-				numeric_type c = output*gamma[0]+observer_states[0];
-				numeric_type u = filtered*k1b0-c;
-				numeric_type u_lim = saturate(u);
-				observer_states[0] = output*gamma[1] + u_lim*beta[0] + observer_states[1] - alpha[0]*c;
-				observer_states[1] = output*gamma[2] + u_lim*beta[1] + observer_states[2] - alpha[1]*c;
-				observer_states[2] = u_lim*beta[2] - alpha[2]*c;
-				return u_lim;
-			}
-			break;
-		
-		default:
-			break;
+			observer_states[i] = output*gamma[i+1] + u_lim*beta[i] + observer_states[i+1] - alpha[i]*c;
 		}
+		observer_states[order] = u_lim*beta[order] - alpha[order]*c;
+		return u_lim;
 	}
 
 	void instant_init(numeric_type reference, numeric_type plant_output, numeric_type plant_input = 0)
@@ -118,22 +126,12 @@ public:
 		//u : plant input
 		//y : plant output
 		//r : reference
-		switch (order)
+		numeric_type c = plant_output*k1b0-plant_input;
+		observer_states[order] = -alpha[order]*c + beta[order]*plant_input;
+		for (size_t i = 0; i < order; i++)
 		{
-		case 2:
-			{
-				numeric_type c = plant_output*k1b0-plant_input;
-				observer_states[order] = -alpha[order]*c + beta[order]*plant_input;
-				for (size_t i = 0; i < order; i++)
-				{
-					int index = order -1 - i;
-					observer_states[index] = observer_states[index+1] - alpha[index]*c + beta[index]*plant_input + gamma[index]*plant_output;
-				}
-			}
-			break;
-		
-		default:
-			break;
+			int index = order -1 - i;
+			observer_states[index] = observer_states[index+1] - alpha[index]*c + beta[index]*plant_input + gamma[index]*plant_output;
 		}
 	}
 	
