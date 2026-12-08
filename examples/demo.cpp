@@ -1,5 +1,5 @@
-#include "adrc/ADRC.hpp"
-#include "adrc/TD.hpp"
+#include "ADRC.hpp"
+#include "TD.hpp"
 #include <iostream>
 #include <vector>
 #include <cmath>
@@ -40,7 +40,7 @@ int main() {
     std::vector<double> A_cont = {0.0, 1.0, -2.1, -7.3};
     std::vector<double> B_cont = {0.0, 1.6};
     std::vector<double> C_cont = {1.0, 0.0};
-    int n = 2;  // System order
+    constexpr int n = 2;  // System order
     
     // Simulation parameters
     double dt = 0.001;
@@ -84,14 +84,12 @@ int main() {
     std::vector<double> Cd = C_cont;
     
     // Create Standard ADRC Controller
-    ADRC ctrl_standard(n);
-    ctrl_standard.initialize(1.0, 10.0, b0, -30.0, 30.0, 0.01, 
-                             {}, 0.0, 1.0, 0.0, "none", {}, false);
+    ADRC<n, 1, 1, 1000> ctrl_standard(1.0, 10.0, b0, -30.0, 30.0, 0.01, 
+                             {}, 0.0, 1.0, nullptr, false);
     
     // Create Cascaded ADRC Controller
-    ADRC ctrl_cascaded(n);
-    ctrl_cascaded.initialize(1.0, 10.0, b0, -30.0, 30.0, 0.01,
-                             {}, 0.0, 1.0, 0.0, "none", {}, true);
+    ADRC<n, 1, 1, 1000> ctrl_cascaded(1.0, 10.0, b0, -30.0, 30.0, 0.01,
+                             {}, 0.0, 1.0, nullptr, true);
     
     // Generate Reference Signal
     double w = 2.0 * M_PI * 0.2;

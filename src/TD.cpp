@@ -1,15 +1,14 @@
 #include "TD.hpp"
-#include <cmath>
 #include <algorithm>
-#include <stdexcept>
-#include <iostream>
+#include <cmath>
 
 // Constructor
 TD::TD(numeric_type dt) 
 {
 	
 	if (dt <= 0) {
-		throw std::invalid_argument("Sample time dt must be positive");
+		//throw std::invalid_argument("Sample time dt must be positive");
+		dt = 0.01;
 	}
 
 	this->dt = dt;
@@ -28,7 +27,8 @@ void TD::reset(numeric_type initial_value) {
 // Set sample time
 void TD::set_sample_time(numeric_type dt) {
 	if (dt <= 0) {
-		throw std::invalid_argument("Sample time dt must be positive");
+		//throw std::invalid_argument("Sample time dt must be positive");
+		dt = 0.01;
 	}
 	this->dt = dt;
 }
@@ -100,6 +100,12 @@ void TD_TOD::reset(numeric_type initial_value) {
 	TD::reset(initial_value);
 }
 
+TD_LD::TD_LD(numeric_type dt, numeric_type lambda)
+	: TD(dt)
+{
+	this->lambda = lambda;
+}
+
 // Linear Differentiator
 void TD_LD::update(numeric_type ref) {
 	/*
@@ -127,7 +133,7 @@ void TD_LD::reset(numeric_type initial_value) {
 	TD::reset(initial_value);
 }
 
-TD_RED::TD_RED(numeric_type dt, numeric_type lambda1 = 1, numeric_type lambda2 = 1)
+TD_RED::TD_RED(numeric_type dt, numeric_type lambda1, numeric_type lambda2)
 	: TD(dt)
 {
 	this->lambda1 = lambda1;
@@ -180,11 +186,22 @@ void TD_INTD::update(numeric_type ref) {
 	
 	// Parameter validation
 	if (alpha < 0 || alpha > 1) {
-		std::cerr << "Warning: alpha should be between 0 and 1 for INTD method, clamping" << std::endl;
 		alpha = std::clamp<numeric_type>(alpha, 0.0, 1.0);
 	}
 	if (beta <= 0 || gamma <= 0 || r <= 0) {
-		throw std::invalid_argument("beta, gamma, and r must be positive for INTD method");
+		//throw std::invalid_argument("beta, gamma, and r must be positive for INTD method");
+	}
+	if (beta <= 0)
+	{
+		beta = 1;
+	}
+	if (gamma <= 0)
+	{
+		gamma = 1;
+	}
+	if (r <= 1)
+	{
+		r = 1;
 	}
 	
 	// Compute derivatives

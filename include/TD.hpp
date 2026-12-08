@@ -1,9 +1,6 @@
 #pragma once
 
-#include <vector>
-#include <string>
-#include <map>
-
+//Tracking Differentiator
 class TD {
 public:
 	typedef float numeric_type;
@@ -24,7 +21,7 @@ public:
 	// Set sample time
 	void set_sample_time(numeric_type dt);
 
-protected:
+public:
 	numeric_type dt;
 };
 

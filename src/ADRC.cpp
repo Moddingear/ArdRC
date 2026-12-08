@@ -4,11 +4,12 @@
 #include <cmath>
 #include <stdexcept>
 
+#if 0
 namespace
 {
-    std::vector<double> matmul(const std::vector<double> &a, const std::vector<double> &b, int n)
+    std::vector<ADRC::numeric_type> matmul(const std::vector<ADRC::numeric_type> &a, const std::vector<ADRC::numeric_type> &b, int n)
     {
-        std::vector<double> c(n * n, 0.0);
+        std::vector<ADRC::numeric_type> c(n * n, 0.0);
         for (int i = 0; i < n; ++i)
             for (int k = 0; k < n; ++k)
                 for (int j = 0; j < n; ++j)
@@ -18,8 +19,8 @@ namespace
 }
 
 ADRC::ADRC(int systemOrder) : n(systemOrder), dT(0.01), NADRC(systemOrder + 1), b0(1.0),
-                              omega_c(4.0), numObservers(1), uPrev(0.0), uMin(-std::numeric_limits<double>::infinity()),
-                              uMax(std::numeric_limits<double>::infinity()), inputDelaySteps(0),
+                              omega_c(4.0), numObservers(1), uPrev(0.0), uMin(-std::numeric_limits<numeric_type>::infinity()),
+                              uMax(std::numeric_limits<numeric_type>::infinity()), inputDelaySteps(0),
                               useTD(false), TD_obj(nullptr), isInitialized(false), explicitObserverGains(false)
 {
     if (systemOrder < 1 || systemOrder > 10)
@@ -28,33 +29,16 @@ ADRC::ADRC(int systemOrder) : n(systemOrder), dT(0.01), NADRC(systemOrder + 1), 
     omega_o.assign(1, 40.0);
     estimateLayers.assign(n, 1);
     uHistory.assign(1, 0.0);
-    TD_obj = new TD("euler", 0.01, {0.9});
+    TD_obj = nullptr;
 }
 
-ADRC::~ADRC() { delete TD_obj; }
-
-void ADRC::initialize(double Tsettle_val, double kob_val, double b0_val,
-                      double uMin_val, double uMax_val, double dT_val,
-                      std::vector<double> XhatInit, double uInit, double Ke_val,
-                      double inputDelay, std::string TD_method,
-                      std::vector<double> TD_params, bool useCascaded_val)
-{
-    if (Tsettle_val <= 0 || kob_val <= 0 || Ke_val <= 0 || dT_val <= 0 || inputDelay < 0)
-        throw std::invalid_argument("Invalid ADRC initialization parameter");
-    initialize(2.0 * (n + 1) / Tsettle_val,
-               {2.0 * (n + 1) * kob_val / Tsettle_val}, b0_val / Ke_val,
-               uMin_val, uMax_val, dT_val, XhatInit, uInit, inputDelay,
-               TD_method, TD_params, useCascaded_val, 1, {}, {}, {});
-}
-
-void ADRC::initialize(double omega_c_val, std::vector<double> omega_o_val,
-                      double b0_val, double uMin_val, double uMax_val,
-                      double dT_val, std::vector<double> XhatInit, double uInit,
-                      double inputDelay, std::string TD_method,
-                      std::vector<double> TD_params, bool useCascaded_val,
+void ADRC::initialize(numeric_type omega_c_val, std::vector<numeric_type> omega_o_val,
+                      numeric_type b0_val, numeric_type uMin_val, numeric_type uMax_val,
+                      numeric_type dT_val, std::vector<numeric_type> XhatInit, numeric_type uInit,
+                      numeric_type inputDelay, TD* tracking_differentiator, bool useCascaded_val,
                       int numObservers_val, std::vector<int> estimateLayers_val,
-                      std::vector<double> observerGains,
-                      std::vector<double> controllerGains)
+                      std::vector<numeric_type> observerGains,
+                      std::vector<numeric_type> controllerGains)
 {
     if (omega_c_val <= 0 || dT_val <= 0 || inputDelay < 0 || numObservers_val < 1)
         throw std::invalid_argument("Invalid ADRC initialization parameter");
@@ -62,7 +46,7 @@ void ADRC::initialize(double omega_c_val, std::vector<double> omega_o_val,
         omega_o_val.assign(numObservers_val, omega_o_val[0]);
     if ((int)omega_o_val.size() != numObservers_val)
         throw std::invalid_argument("omega_o must be scalar or contain one value per observer");
-    for (double value : omega_o_val)
+    for (numeric_type value : omega_o_val)
         if (value <= 0)
             throw std::invalid_argument("omega_o must be positive");
     if (XhatInit.empty())
@@ -112,23 +96,17 @@ void ADRC::initialize(double omega_c_val, std::vector<double> omega_o_val,
             throw std::invalid_argument("controllerGains has wrong length");
         K = controllerGains;
     }
-    delete TD_obj;
-    std::transform(TD_method.begin(), TD_method.end(), TD_method.begin(), [](unsigned char c)
-                   { return (char)std::tolower(c); });
-    useTD = TD_method != "none";
-    TD_obj = useTD ? new TD(TD_method, dT, TD_params) : new TD("euler", dT, {0.9});
-    if (useTD)
-        TD_obj->reset(0.0);
+    TD_obj = tracking_differentiator;
     isInitialized = true;
 }
 
-double ADRC::step(double reference, double output, std::vector<double> refDerivatives)
+ADRC::numeric_type ADRC::step(numeric_type reference, numeric_type output, std::vector<numeric_type> refDerivatives)
 {
     if (!isInitialized)
         throw std::runtime_error("Controller must be initialized before use");
 
-    std::vector<double> refs;
-    double filtered = reference;
+    std::vector<numeric_type> refs;
+    numeric_type filtered = reference;
 
     if (useTD)
     {
@@ -142,14 +120,14 @@ double ADRC::step(double reference, double output, std::vector<double> refDeriva
     if (!refDerivatives.empty())
         refs = refDerivatives;
 
-    double delayed = uHistory[0];
+    numeric_type delayed = uHistory[0];
     for (int layer = 0; layer < numObservers; ++layer)
     {
-        std::vector<double> next(NADRC, 0.0);
-        double input = layer == 0 ? output : observerStates[layer * NADRC - NADRC];
+        std::vector<numeric_type> next(NADRC, 0.0);
+        numeric_type input = layer == 0 ? output : observerStates[layer * NADRC - NADRC];
         for (int i = 0; i < NADRC; ++i)
         {
-            double value = Ld[layer * NADRC + i] * input + Beso[layer * NADRC + i] * delayed;
+            numeric_type value = Ld[layer * NADRC + i] * input + Beso[layer * NADRC + i] * delayed;
             for (int j = 0; j < NADRC; ++j)
                 value += Ad_data[layer * NADRC * NADRC + i * NADRC + j] * observerStates[layer * NADRC + j];
             if (layer > 0 && i == n - 1)
@@ -159,12 +137,12 @@ double ADRC::step(double reference, double output, std::vector<double> refDeriva
         }
         std::copy(next.begin(), next.end(), observerStates.begin() + layer * NADRC);
     }
-    std::vector<double> r(n, 0.0);
+    std::vector<numeric_type> r(n, 0.0);
     r[0] = filtered;
     for (int i = 0; i < std::min(n - 1, (int)refs.size()); ++i)
         r[i + 1] = refs[i];
-    double nth = refs.size() >= (size_t)n ? refs[n - 1] : 0.0;
-    double u = nth - getEstimatedDisturbance();
+    numeric_type nth = refs.size() >= (size_t)n ? refs[n - 1] : 0.0;
+    numeric_type u = nth - getEstimatedDisturbance();
 
     for (int i = 0; i < n; ++i)
         u += K[i] * (r[i] - observerStates[(estimateLayers[i] - 1) * NADRC + i]);
@@ -176,7 +154,7 @@ double ADRC::step(double reference, double output, std::vector<double> refDeriva
     return u;
 }
 
-void ADRC::reset(std::vector<double> XhatInit, double uInit)
+void ADRC::reset(std::vector<numeric_type> XhatInit, numeric_type uInit)
 {
     if (XhatInit.empty())
         XhatInit.assign(NADRC, 0.0);
@@ -192,30 +170,24 @@ void ADRC::reset(std::vector<double> XhatInit, double uInit)
         TD_obj->reset(0.0);
 }
 
-void ADRC::setTD(std::string method, std::vector<double> params)
+void ADRC::setTD(TD* tracking_differentiator)
 {
-    std::transform(method.begin(), method.end(), method.begin(), [](unsigned char c)
-                   { return (char)std::tolower(c); });
-    useTD = method != "none";
-    delete TD_obj;
-    TD_obj = useTD ? new TD(method, dT, params) : new TD("euler", dT, {0.9});
-    if (useTD)
-        TD_obj->reset(0.0);
+    TD_obj = tracking_differentiator;
 }
 
-void ADRC::setSaturation(double min, double max)
+void ADRC::setSaturation(numeric_type min, numeric_type max)
 {
     uMin = min;
     uMax = max;
 }
 
-void ADRC::setInputDelay(double delay)
+void ADRC::setInputDelay(numeric_type delay)
 {
     inputDelaySteps = std::max(0, (int)std::round(delay / dT));
     uHistory.assign(inputDelaySteps + 1, uPrev);
 }
 
-void ADRC::updateTuning(double oc, double oo)
+void ADRC::updateTuning(numeric_type oc, numeric_type oo)
 {
     omega_c = oc;
     omega_o.assign(numObservers, oo);
@@ -224,9 +196,9 @@ void ADRC::updateTuning(double oc, double oo)
     computeControllerGains();
 }
 
-std::vector<double> ADRC::getEstimatedStates()
+std::vector<ADRC::numeric_type> ADRC::getEstimatedStates()
 {
-    std::vector<double> result(n + 1);
+    std::vector<numeric_type> result(n + 1);
 
     for (int i = 0; i < n; ++i)
         result[i] = observerStates[(estimateLayers[i] - 1) * NADRC + i];
@@ -234,15 +206,15 @@ std::vector<double> ADRC::getEstimatedStates()
     return result;
 }
 
-double ADRC::getEstimatedDisturbance()
+ADRC::numeric_type ADRC::getEstimatedDisturbance()
 {
-    double result = 0;
+    numeric_type result = 0;
     for (int layer = 0; layer < numObservers; ++layer)
         result += observerStates[layer * NADRC + n];
     return result;
 }
 
-std::vector<double> ADRC::getObserverStates(int layer)
+std::vector<ADRC::numeric_type> ADRC::getObserverStates(int layer)
 {
     if (layer < 1 || layer > numObservers)
     {
@@ -251,7 +223,7 @@ std::vector<double> ADRC::getObserverStates(int layer)
 
         throw std::invalid_argument("Observer layer is out of range");
     }
-    return std::vector<double>(observerStates.begin() + (layer - 1) * NADRC, observerStates.begin() + layer * NADRC);
+    return std::vector<numeric_type>(observerStates.begin() + (layer - 1) * NADRC, observerStates.begin() + layer * NADRC);
 }
 
 void ADRC::computeESOGains()
@@ -259,7 +231,7 @@ void ADRC::computeESOGains()
     if (Ld.empty())
         Ld.assign(NADRC * numObservers, 0.0);
 
-    std::vector<double> A(NADRC * NADRC, 0), B(NADRC, 0), C(NADRC, 0);
+    std::vector<numeric_type> A(NADRC * NADRC, 0), B(NADRC, 0), C(NADRC, 0);
 
     for (int i = 0; i < n; ++i)
         A[i * NADRC + i + 1] = 1;
@@ -267,9 +239,9 @@ void ADRC::computeESOGains()
     B[n - 1] = b0;
     C[0] = 1;
 
-    std::vector<double> full;
+    std::vector<numeric_type> full;
     expm(A, full, dT);
-    std::vector<double> aug((NADRC + 1) * (NADRC + 1), 0);
+    std::vector<numeric_type> aug((NADRC + 1) * (NADRC + 1), 0);
 
     for (int i = 0; i < NADRC; ++i)
         for (int j = 0; j < NADRC; ++j)
@@ -277,7 +249,7 @@ void ADRC::computeESOGains()
     for (int i = 0; i < NADRC; ++i)
         aug[i * (NADRC + 1) + NADRC] = B[i];
 
-    std::vector<double> discrete;
+    std::vector<numeric_type> discrete;
     expm(aug, discrete, dT);
     Bd.assign(NADRC, 0);
     for (int i = 0; i < NADRC; ++i)
@@ -288,19 +260,19 @@ void ADRC::computeESOGains()
 
     for (int layer = 0; layer < numObservers; ++layer)
     {
-        double z = std::exp(-omega_o[layer] * dT);
-        std::vector<double> desired(NADRC + 1, 0);
+        numeric_type z = std::exp(-omega_o[layer] * dT);
+        std::vector<numeric_type> desired(NADRC + 1, 0);
         desired[0] = 1;
 
         for (int i = 0; i < NADRC; ++i)
         {
-            std::vector<double> next = desired;
+            std::vector<numeric_type> next = desired;
             for (int j = 0; j <= i; ++j)
                 next[j + 1] -= z * desired[j];
             desired = next;
         }
 
-        std::vector<double> dual(NADRC * NADRC, 0), cb(NADRC * NADRC, 0);
+        std::vector<numeric_type> dual(NADRC * NADRC, 0), cb(NADRC * NADRC, 0);
         for (int i = 0; i < NADRC; ++i)
         {
             cb[i * NADRC] = full[i];
@@ -308,12 +280,12 @@ void ADRC::computeESOGains()
                 dual[i * NADRC + j] = full[j * NADRC + i];
         }
 
-        std::vector<double> ctrl(NADRC * NADRC, 0), power(NADRC * NADRC, 0);
+        std::vector<numeric_type> ctrl(NADRC * NADRC, 0), power(NADRC * NADRC, 0);
         for (int i = 0; i < NADRC; ++i)
             power[i * NADRC + i] = 1;
         for (int col = 0; col < NADRC; ++col)
         {
-            std::vector<double> v(NADRC);
+            std::vector<numeric_type> v(NADRC);
             for (int i = 0; i < NADRC; ++i)
                 for (int j = 0; j < NADRC; ++j)
                     v[i] += power[i * NADRC + j] * cb[j * NADRC + 0];
@@ -321,10 +293,10 @@ void ADRC::computeESOGains()
                 ctrl[i * NADRC + col] = v[i];
             power = matmul(power, dual, NADRC);
         }
-        std::vector<double> poly = power;
+        std::vector<numeric_type> poly = power;
         for (int term = 1; term <= NADRC; ++term)
         {
-            std::vector<double> p(NADRC * NADRC, 0);
+            std::vector<numeric_type> p(NADRC * NADRC, 0);
 
             for (int i = 0; i < NADRC; ++i)
                 p[i * NADRC + i] = 1;
@@ -333,7 +305,7 @@ void ADRC::computeESOGains()
             for (int i = 0; i < NADRC * NADRC; ++i)
                 poly[i] += desired[term] * p[i];
         }
-        std::vector<double> inv = matrixInverse(ctrl), gain(NADRC, 0);
+        std::vector<numeric_type> inv = matrixInverse(ctrl), gain(NADRC, 0);
         for (int j = 0; j < NADRC; ++j)
             for (int i = 0; i < NADRC; ++i)
                 gain[j] += inv[(NADRC - 1) * NADRC + i] * poly[i * NADRC + j];
@@ -362,7 +334,7 @@ void ADRC::computeControllerGains()
     }
 }
 
-double ADRC::saturate(double u) { return !std::isfinite(uMin) ? std::min(u, uMax) : !std::isfinite(uMax) ? std::max(u, uMin)
+ADRC::numeric_type ADRC::saturate(numeric_type u) { return !std::isfinite(uMin) ? std::min(u, uMax) : !std::isfinite(uMax) ? std::max(u, uMin)
                                                                                                          : std::max(uMin, std::min(u, uMax)); }
 int ADRC::factorial(int x)
 {
@@ -372,13 +344,13 @@ int ADRC::factorial(int x)
     return r;
 }
 
-std::vector<double> ADRC::matrixInverse(const std::vector<double> &input)
+std::vector<ADRC::numeric_type> ADRC::matrixInverse(const std::vector<numeric_type> &input)
 {
     int s = NADRC;
-    std::vector<long double> a(input.size());
+    std::vector<precise_numeric_type> a(input.size());
     for (size_t i = 0; i < input.size(); ++i)
-        a[i] = static_cast<long double>(input[i]);
-    std::vector<long double> inv(s * s, 0);
+        a[i] = static_cast<precise_numeric_type>(input[i]);
+    std::vector<precise_numeric_type> inv(s * s, 0);
     for (int i = 0; i < s; ++i)
         inv[i * s + i] = 1;
     for (int i = 0; i < s; ++i)
@@ -394,7 +366,7 @@ std::vector<double> ADRC::matrixInverse(const std::vector<double> &input)
             std::swap(a[i * s + j], a[p * s + j]);
             std::swap(inv[i * s + j], inv[p * s + j]);
         }
-        long double d = a[i * s + i];
+        precise_numeric_type d = a[i * s + i];
         for (int j = 0; j < s; ++j)
         {
             a[i * s + j] /= d;
@@ -411,22 +383,22 @@ std::vector<double> ADRC::matrixInverse(const std::vector<double> &input)
                 }
             }
     }
-    std::vector<double> result(inv.size());
+    std::vector<numeric_type> result(inv.size());
     for (size_t i = 0; i < inv.size(); ++i)
-        result[i] = static_cast<double>(inv[i]);
+        result[i] = static_cast<numeric_type>(inv[i]);
     return result;
 }
 
-void ADRC::expm(const std::vector<double> &A, std::vector<double> &result, double dt)
+void ADRC::expm(const std::vector<numeric_type> &A, std::vector<numeric_type> &result, numeric_type dt)
 {
-    int s = (int)std::sqrt((double)A.size());
+    int s = (int)std::sqrt((numeric_type)A.size());
     result.assign(s * s, 0);
     for (int i = 0; i < s; ++i)
         result[i * s + i] = 1;
-    std::vector<double> term = result, scaled = A;
-    for (double &v : scaled)
+    std::vector<numeric_type> term = result, scaled = A;
+    for (numeric_type &v : scaled)
         v *= dt;
-    double inverseFactorial = 1.0;
+    numeric_type inverseFactorial = 1.0;
     for (int k = 1; k <= 20; ++k)
     {
         term = matmul(term, scaled, s);
@@ -435,3 +407,4 @@ void ADRC::expm(const std::vector<double> &A, std::vector<double> &result, doubl
             result[i] += term[i] * inverseFactorial;
     }
 }
+#endif
